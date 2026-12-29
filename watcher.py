@@ -1,6 +1,7 @@
 """Poll public job boards and alert only on new postings that match your filters."""
 import argparse
 import datetime
+import functools
 import json
 import logging
 import os
@@ -10,19 +11,31 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from email.message import EmailMessage
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-ATOM = "{http://www.w3.org/2005/Atom}"
 WORKDAY_PAGE = 20
+# "Not remote", "non-remote" and "remote sensing" are not evidence of a remote job.
+REMOTE = r"(?<!\bnot )(?<!\bnon[ -])\b(?:remote\b(?!\s+sensing)|work from home\b|home office\b)"
+# Only accept unambiguous country-level labels. Unrecognized or mixed locations
+# are excluded rather than inferring eligibility from a city or a global region.
+US_LOCATION = re.compile(
+    r"(?:(?:fully\s+)?remote(?:\s+work)?|work\s+from\s+home|home\s+office)?"
+    r"\s*[-,:()]*\s*(?:the\s+)?(?:united\s+states(?:\s+of\s+america)?|u\.?s\.?a?\.?)"
+    r"(?:\s+only)?\s*[-,:()]*\s*"
+    r"(?:(?:fully\s+)?remote|work\s+from\s+home|home\s+office)?\s*[-,:()]*\s*",
+    re.I,
+)
 log = logging.getLogger("watcher")
 
 
 def http(url, body=None, attempts=5):
-    headers = {"User-Agent": "job-signal-watcher", "Accept": "application/json, application/xml"}
+    headers = {"User-Agent": "job-signal-watcher",
+               "Accept": "application/json, application/rss+xml, application/atom+xml, application/xml, */*;q=0.5"}
     data = None
     if body is not None:
         headers["Content-Type"] = "application/json"
@@ -113,16 +126,39 @@ def resolve_location(posting, fetch):
         log.warning("No detail for %s", posting["url"], exc_info=True)
 
 
+def local_name(element):
+    return element.tag.rsplit("}", 1)[-1].lower()
+
+
 def fetch_rss(board, fetch):
+    """Read RSS 2.0, RSS 1.0 (RDF) or Atom; namespaces are ignored."""
     root = ET.fromstring(fetch(board["url"]))
     result = []
-    for item in root.iter("item"):
-        link = item.findtext("link", "")
-        result.append(job(item.findtext("guid") or link, item.findtext("title", ""), link))
-    for entry in root.iter(f"{ATOM}entry"):
-        element = entry.find(f"{ATOM}link")
-        link = element.get("href", "") if element is not None else ""
-        result.append(job(entry.findtext(f"{ATOM}id") or link, entry.findtext(f"{ATOM}title", ""), link))
+    for item in root.iter():
+        if local_name(item) not in ("item", "entry"):
+            continue
+        fields, places, link = {}, [], ""
+        for child in item:
+            name, text = local_name(child), (child.text or "").strip()
+            if name == "link":
+                # Atom puts the URL in href and may also list self/enclosure links.
+                if child.get("rel", "alternate") == "alternate":
+                    link = link or child.get("href", "").strip() or text
+            elif name in ("location", "region", "locationrestriction"):
+                # Job feeds have no standard location element; these are the names seen in practice.
+                if text:
+                    places.append(text)
+            elif text:
+                fields.setdefault(name, text)
+        if link:
+            link = urllib.parse.urljoin(board["url"], link)
+        key, title = fields.get("guid") or fields.get("id") or link, fields.get("title")
+        if key and title:
+            posting = job(key, title, link, "; ".join(places))
+            company = fields.get("company") or fields.get("companyname")
+            if company:
+                posting["company"] = company
+            result.append(posting)
     return result
 
 
@@ -143,18 +179,32 @@ def title_matches(title, config):
     return bool(re.search(config["title_pattern"], title, re.I))
 
 
-def location_matches(location, config):
-    # A posting with no location is kept: a false positive is cheaper than a miss.
-    if not location:
-        return True
-    wanted = config.get("location_pattern")
-    unwanted = config.get("exclude_location_pattern")
+def is_us_location(location):
+    places = [place.strip() for place in location.split(";")]
+    return bool(places) and all(place and US_LOCATION.fullmatch(place) for place in places)
+
+
+def location_matches(posting, rules):
+    wanted = rules.get("location_pattern")
+    unwanted = rules.get("exclude_location_pattern")
+    remote_only = rules.get("remote_only")
+
+    def excluded(text):
+        return bool(unwanted and re.search(unwanted, text, re.I))
+
+    title = posting["title"]
+    remote = posting.get("remote") or bool(re.search(REMOTE, title, re.I) and not excluded(title))
+
+    def acceptable(place):
+        if not place:
+            # Without a remote filter, a false positive is cheaper than a miss.
+            return remote or not remote_only
+        if (wanted and not re.search(wanted, place, re.I)) or excluded(place):
+            return False
+        return not remote_only or remote or bool(re.search(REMOTE, place, re.I))
+
     # Each ";"-separated place is judged alone; one acceptable place is enough.
-    return any(
-        (not wanted or re.search(wanted, place, re.I))
-        and not (unwanted and re.search(unwanted, place, re.I))
-        for place in location.split(";")
-    )
+    return any(acceptable(place.strip()) for place in posting["location"].split(";"))
 
 
 def collect(config, seen, fetch=http):
@@ -169,15 +219,17 @@ def collect(config, seen, fetch=http):
             failed.append(name)
             continue
         log.info("%s: %d postings", name, len(postings))
+        rules = {**config, **board}
         for posting in postings:
             key = f"{board['type']}:{name}:{posting['id']}"
-            if key in keys or not title_matches(posting["title"], config):
+            if key in keys or not title_matches(posting["title"], rules):
                 continue
             if "detail" in posting:
                 resolve_location(posting, fetch)
-            if location_matches(posting["location"], config):
+            posting["remote"] = board.get("all_remote", False)
+            if (not config.get("us_only") or is_us_location(posting["location"])) and location_matches(posting, rules):
                 keys.add(key)
-                found.append({**posting, "company": name, "key": key})
+                found.append({"company": name, **posting, "key": key})
     return found, failed
 
 
@@ -188,7 +240,15 @@ def format_matches(found):
     )
 
 
-def send_email(found):
+def send_email(found, us_only=False):
+    if us_only:
+        eligible = [posting for posting in found if is_us_location(posting["location"])]
+        if len(eligible) != len(found):
+            log.warning("Excluded %d non-US or ambiguous postings from email", len(found) - len(eligible))
+        found = eligible
+        if not found:
+            log.warning("No US-qualified postings remain; no email sent")
+            return
     message = EmailMessage()
     message["Subject"] = f"{len(found)} new job match(es)"
     message["From"] = os.environ["SMTP_USER"]
@@ -200,7 +260,23 @@ def send_email(found):
         smtp.send_message(message)
 
 
+LOUD_TOAST_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$userModules = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell\Modules'
+if (($env:PSModulePath -split ';') -notcontains $userModules) {
+    $env:PSModulePath = "$userModules;$env:PSModulePath"
+}
+if (-not (Get-Module -ListAvailable -Name LoudToast)) { exit 3 }
+Import-Module LoudToast -ErrorAction Stop
+$options = @{ Title = $env:TOAST_TITLE; Body = $env:TOAST_BODY; BreakThrough = 'Auto' }
+if ($env:TOAST_GMAIL_URL) {
+    $options.Buttons = @(New-ToastButton -Content 'Open Gmail' -Arguments $env:TOAST_GMAIL_URL -ActivationType Protocol)
+}
+Show-Toast @options
+"""
+
 TOAST_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
 $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
 $xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent('ToastText02')
 $text = $xml.GetElementsByTagName('text')
@@ -212,30 +288,47 @@ $app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell
 """
 
 
-def toast(title, body):
+def toast(title, body, gmail_account=""):
     if sys.platform != "win32":
         return
+    gmail_url = ""
+    if gmail_account:
+        gmail_url = "https://mail.google.com/mail/?" + urllib.parse.urlencode({"authuser": gmail_account}) + "#inbox"
+    options = {
+        "env": {**os.environ, "TOAST_TITLE": title, "TOAST_BODY": body, "TOAST_GMAIL_URL": gmail_url},
+        "check": True, "capture_output": True, "timeout": 30,
+        "creationflags": subprocess.CREATE_NO_WINDOW,
+    }
     try:
-        subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", TOAST_SCRIPT],
-            env={**os.environ, "TOAST_TITLE": title, "TOAST_BODY": body},
-            check=True, capture_output=True, timeout=30,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
+        try:
+            subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", LOUD_TOAST_SCRIPT],
+                **options,
+            )
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 3:
+                raise
+            log.warning("LoudToast is not installed; falling back to a standard desktop notification")
+            subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", TOAST_SCRIPT],
+                **options,
+            )
+    except subprocess.CalledProcessError as error:
+        log.warning("Desktop notification failed: %s", (error.stderr or b"").decode(errors="replace"), exc_info=True)
     except (OSError, subprocess.SubprocessError):
         log.warning("Desktop notification failed", exc_info=True)
 
 
-def notify(found, directory):
+def notify(found, directory, gmail_account="", us_only=False):
     stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     with open(directory / "matches.md", "a", encoding="utf-8") as report:
         report.write(f"\n## {stamp}\n\n{format_matches(found)}\n")
-    toast(f"{len(found)} new job match(es)", f"{found[0]['company']}: {found[0]['title']}")
+    toast(f"{len(found)} new job match(es)", f"{found[0]['company']}: {found[0]['title']}", gmail_account)
     if os.environ.get("SMTP_HOST"):
-        send_email(found)
+        send_email(found, us_only=us_only)
 
 
-def run(config, directory, dry_run=False, fetch=http, notifier=notify):
+def run(config, directory, dry_run=False, fetch=http, notifier=None):
     state = directory / "seen.json"
     seen = set(json.loads(state.read_text(encoding="utf-8"))) if state.exists() else set()
     found, failed = collect(config, seen, fetch)
@@ -244,12 +337,15 @@ def run(config, directory, dry_run=False, fetch=http, notifier=notify):
     print(f"{len(found)} new match(es); {len(failed)} board(s) failed")
     if found and not dry_run:
         # State is saved only after notifying, so a failed alert is retried next run.
+        if notifier is None:
+            notifier = functools.partial(notify, gmail_account=config.get("gmail_account", ""),
+                                         us_only=config.get("us_only", False))
         notifier(found, directory)
         temp = state.with_suffix(".tmp")
         temp.write_text(json.dumps(sorted(seen | {p["key"] for p in found})), encoding="utf-8")
         temp.replace(state)
     if failed and not dry_run:
-        toast("Job watcher could not read some boards", ", ".join(failed))
+        toast("Job watcher could not read some boards", ", ".join(failed), config.get("gmail_account", ""))
     return 1 if failed else 0
 
 

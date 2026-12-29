@@ -1,7 +1,8 @@
 {
   "title_pattern": "\\b(Principal|Staff|Architect|Migration|Conversion|Workato|UKG)\\b",
   "exclude_title_pattern": "\\b(Intern|Internship)\\b",
-  "location_pattern": "remote|home office",
+  "remote_only": true,
+  "us_only": true,
   "exclude_location_pattern": "\\b(Canada|CAN|Toronto|Ontario|India|IND|Ireland|United Kingdom|UK|Germany|Australia|New Zealand|Singapore|Japan|Mexico|Brazil|Poland|POL|UAE\\w*|EMEA|APAC|LATAM)\\b",
   "boards": [
     { "name": "GitLab", "type": "greenhouse", "token": "gitlab" },
@@ -13,6 +14,38 @@
       "host": "wd5",
       "site": "Workday",
       "searches": ["architect", "migration"]
+    },
+    {
+      "name": "We Work Remotely",
+      "type": "rss",
+      "url": "https://weworkremotely.com/remote-jobs.rss",
+      "all_remote": true,
+      "location_pattern": "\\b(USA?|United States|North America|Anywhere|Worldwide)\\b",
+      "exclude_location_pattern": ""
+    },
+    {
+      "name": "Remotive",
+      "type": "rss",
+      "url": "https://remotive.com/remote-jobs/feed",
+      "all_remote": true,
+      "location_pattern": "\\b(USA?|United States|North America|Anywhere|Worldwide)\\b",
+      "exclude_location_pattern": ""
+    },
+    {
+      "name": "Jobicy",
+      "type": "rss",
+      "url": "https://jobicy.com/?feed=job_feed",
+      "all_remote": true,
+      "location_pattern": "\\b(USA?|United States|North America|Anywhere|Worldwide)\\b",
+      "exclude_location_pattern": ""
+    },
+    {
+      "name": "Himalayas",
+      "type": "rss",
+      "url": "https://himalayas.app/jobs/rss",
+      "all_remote": true,
+      "location_pattern": "\\b(USA?|United States|North America|Anywhere|Worldwide)\\b",
+      "exclude_location_pattern": ""
     }
   ]
 }

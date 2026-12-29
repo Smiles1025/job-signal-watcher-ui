@@ -1,5 +1,6 @@
 # Personal targets and run history stay local
 config.json
+.config-*.tmp
 seen.json
 seen.tmp
 matches.md
