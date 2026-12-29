@@ -91,6 +91,13 @@ def process_environment():
     return env
 
 
+def add_existing_gmail_account(config, env):
+    if "gmail_account" not in config:
+        recipient = env.get("ALERT_TO") or env.get("SMTP_USER", "")
+        if re.fullmatch(r"[^@\s]+@(?:gmail\.com|googlemail\.com)", recipient, re.I):
+            config["gmail_account"] = recipient
+
+
 def save_gmail(address, password):
     if sys.platform != "win32":
         raise OSError("Gmail setup in this app is available on Windows only.")
@@ -264,6 +271,7 @@ class JobWatcherApp:
             config = config_with_preferences(self.config, self.terms.get(), self.remote.get(),
                                              self.us_only.get(), self.boards,
                                              [variable.get() for variable in self.source_vars])
+            add_existing_gmail_account(config, process_environment())
             save_config(config)
         except (OSError, ValueError) as error:
             messagebox.showerror("Could not save search", str(error), parent=self.root)

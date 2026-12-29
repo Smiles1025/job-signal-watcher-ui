@@ -59,6 +59,16 @@ class PreferenceTests(unittest.TestCase):
                 self.assertEqual(app.load_config(), self.config)
                 self.assertEqual(sorted(p.name for p in root.iterdir()), ["config.json"])
 
+    def test_existing_gmail_recipient_enables_inbox_button_without_overwriting_choice(self):
+        config = {}
+        app.add_existing_gmail_account(config, {"ALERT_TO": "recipient@gmail.com", "SMTP_USER": "sender@gmail.com"})
+        self.assertEqual(config["gmail_account"], "recipient@gmail.com")
+        app.add_existing_gmail_account(config, {"ALERT_TO": "another@gmail.com"})
+        self.assertEqual(config["gmail_account"], "recipient@gmail.com")
+        other = {}
+        app.add_existing_gmail_account(other, {"ALERT_TO": "person@example.com"})
+        self.assertNotIn("gmail_account", other)
+
     @mock.patch.dict(os.environ, {}, clear=True)
     def test_gmail_setup_saves_expected_user_settings_without_network(self):
         registry = mock.MagicMock()
