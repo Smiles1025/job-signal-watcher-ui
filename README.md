@@ -16,7 +16,9 @@ For step-by-step Windows, search, Gmail, and notification instructions, see [HOW
 
 On Windows, install Python 3.10 or later from [python.org](https://www.python.org/downloads/windows/) and select **Add Python to PATH** during installation. Double-click **Start Job Watcher.bat**.
 
-1. Select **All job titles** or enter keywords, then choose remote and U.S. filters and the sources to check. When U.S.-only is on and remote-only is off, choose a state or **All states**, and optionally enter a city or county.
+The app shows a short startup splash and uses its own window icon. Keep the `assets` folder alongside `app.py`.
+
+1. Select **All job titles** or enter keywords, then choose remote and U.S. filters and the sources to check. When U.S.-only is on and remote-only is off, choose a state to enable the optional city and county dropdowns.
 2. Select **Preview new jobs** to see results without alerts or marking jobs as seen.
 3. Select **Email setup** to configure Gmail and **Send test email** to verify it.
 4. Select **Search and send alerts** to report and remember new matches. Select a result and choose **Open selected job** to visit it. **Show saved jobs** displays previous matches.
@@ -93,11 +95,20 @@ For email, set these environment variables (use an app password, never your main
 
 - Location filtering is text matching and does not confirm a role is open to a particular country.
 - With `us_only`, mixed-country, worldwide, and missing locations are excluded. Remote-only searches require country-level labels. For non-remote searches, recognizable state locations are also accepted, but ambiguous codes such as `CA` and the name `Georgia` require an explicit U.S. country label. A selected state must appear in the location. Source data can still be inaccurate.
-- City and county filters only match names explicitly listed in the same location as the selected state. County matching requires a labeled county, such as `Travis County`. Many job boards omit counties, so enabling that filter may return few or no results; the app does not infer a county from a city.
+- The desktop city dropdown includes places with more than 10,000 residents in the [July 1, 2025 Census estimates](https://www.census.gov/data/datasets/time-series/demo/popest/2020s-total-cities-and-towns.html); this is a fixed snapshot of incorporated places and Urban Honolulu, not surrounding metro areas or most unincorporated communities. The offline county list comes from the [2025 Census Gazetteer](https://www.census.gov/geographies/reference-files/2025/geo/gazetter-file.html) and includes county equivalents.
+- City and county filters must match the same listed location. County matching generally requires a labeled county or equivalent, such as `Travis County` or `Orleans Parish` (D.C. also matches `DC`). Many job boards omit counties, so enabling that filter may return few or no results; the app does not infer a county from a city.
 - The new Sweetgreen, DoorDash, Airbnb, Duolingo, Gusto, and Instacart sources are individual employer job boards, not comprehensive job aggregators. They include roles in multiple fields but cannot cover every job.
 - Pay is not filtered; most of these feeds do not provide it consistently.
 - Workday results are limited to `max_pages` (20 postings each) per search term.
 - The Rippling and Workday endpoints are the ones their public career pages use and may change without notice.
+
+## Offline location data
+
+The dropdown lists are bundled in `data\us_locations.json`; they do not update automatically. To rebuild the 2025 snapshot, download the Census Bureau's [national city estimates CSV](https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/cities/totals/sub-est2025.csv) and [national county gazetteer ZIP](https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_counties_national.zip), then run:
+
+```powershell
+python tools\build_location_data.py C:\path\sub-est2025.csv C:\path\2025_Gaz_counties_national.zip
+```
 
 ## Tests
 

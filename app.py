@@ -20,8 +20,12 @@ from us_states import STATES
 ROOT = Path(__file__).resolve().parent
 CONFIG = ROOT / "config.json"
 DEFAULT_CONFIG = ROOT / "config.example.json"
+ASSETS = ROOT / "assets"
+LOCATION_DATA = ROOT / "data" / "us_locations.json"
 EMAIL_KEYS = ("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "ALERT_TO")
 TASK_NAME = "JobSignalWatcherUI"
+ANY_CITY = "Any city"
+ANY_COUNTY = "Any county"
 
 
 def load_config():
@@ -37,6 +41,14 @@ def load_config():
         board for board in defaults.get("boards", []) if (board["type"], board["name"]) not in known
     ]
     return config
+
+
+def load_locations():
+    with LOCATION_DATA.open(encoding="utf-8") as file:
+        locations = json.load(file)["states"]
+    if set(locations) != set(STATES):
+        raise ValueError("The city and county data is incomplete.")
+    return locations
 
 
 def save_config(config):
@@ -167,6 +179,7 @@ class JobWatcherApp:
         self.root.geometry("1020x760")
         self.root.minsize(720, 600)
         self.config = load_config()
+        self.locations = load_locations()
         self.boards = self.config.get("boards", []) + self.config.get("ui_disabled_boards", [])
         enabled_count = len(self.config.get("boards", []))
         self.source_vars = [tk.BooleanVar(value=i < enabled_count) for i in range(len(self.boards))]
@@ -178,8 +191,8 @@ class JobWatcherApp:
         if state_code and state_code not in STATES:
             raise ValueError(f"Unknown U.S. state in saved settings: {state_code}")
         self.state = tk.StringVar(value=STATES.get(state_code, "All states"))
-        self.city = tk.StringVar(value=self.config.get("us_city", ""))
-        self.county = tk.StringVar(value=self.config.get("us_county", ""))
+        self.city = tk.StringVar(value=self.config.get("us_city", "") or ANY_CITY)
+        self.county = tk.StringVar(value=self.config.get("us_county", "") or ANY_COUNTY)
         self.status = tk.StringVar(value="Ready. Preview results without sending alerts, or search for new jobs.")
         self.email_status = tk.StringVar()
         self.events = queue.Queue()
@@ -189,6 +202,8 @@ class JobWatcherApp:
         self.all_titles.trace_add("write", self.update_filter_controls)
         self.remote.trace_add("write", self.update_filter_controls)
         self.us_only.trace_add("write", self.update_filter_controls)
+        self.state.trace_add("write", self.update_locality_options)
+        self.update_locality_options(preserve=True)
         self.update_filter_controls()
         self.refresh_email_status()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
@@ -238,16 +253,22 @@ class JobWatcherApp:
         ttk.Checkbutton(checks, text="United States only (strict)", variable=self.us_only).pack(side="left")
         self.state_frame = ttk.Frame(preferences)
         self.state_frame.grid(row=4, column=1, sticky="w", pady=(5, 0))
-        ttk.Label(self.state_frame, text="State").pack(side="left", padx=(0, 10))
-        self.state_menu = ttk.Combobox(self.state_frame, textvariable=self.state, state="readonly",
+        state_row = ttk.Frame(self.state_frame)
+        state_row.pack(anchor="w")
+        ttk.Label(state_row, text="State").pack(side="left", padx=(0, 10))
+        self.state_menu = ttk.Combobox(state_row, textvariable=self.state, state="readonly",
                                        values=["All states", *sorted(STATES.values())], width=24)
         self.state_menu.pack(side="left")
-        ttk.Label(self.state_frame, text="City").pack(side="left", padx=(12, 4))
-        ttk.Entry(self.state_frame, textvariable=self.city, width=15).pack(side="left")
-        ttk.Label(self.state_frame, text="County").pack(side="left", padx=(12, 4))
-        ttk.Entry(self.state_frame, textvariable=self.county, width=15).pack(side="left")
-        ttk.Label(preferences, text="City and county are optional; a county must be listed in the job location.\n"
-                                   "Strict U.S. filtering excludes unclear, worldwide, and mixed-country locations.").grid(
+        ttk.Label(state_row, text="City").pack(side="left", padx=(12, 4))
+        self.city_menu = ttk.Combobox(state_row, textvariable=self.city, state="disabled", width=24)
+        self.city_menu.pack(side="left")
+        county_row = ttk.Frame(self.state_frame)
+        county_row.pack(anchor="w", pady=(5, 0))
+        ttk.Label(county_row, text="County").pack(side="left", padx=(0, 10))
+        self.county_menu = ttk.Combobox(county_row, textvariable=self.county, state="disabled", width=40)
+        self.county_menu.pack(side="left")
+        ttk.Label(preferences, text="Choose a state for city and county; places have over 10,000 residents.\n"
+                                   "County must be listed; strict U.S. filtering excludes unclear locations.").grid(
             row=5, column=1, sticky="w", pady=(3, 5))
         ttk.Label(preferences, text="Job sources").grid(row=6, column=0, sticky="nw", padx=(0, 10))
         sources = ttk.Frame(preferences)
@@ -306,6 +327,25 @@ class JobWatcherApp:
         else:
             self.state_frame.grid_remove()
 
+    def update_locality_options(self, *_, preserve=False):
+        state = self.selected_state()
+        choices = self.locations[state] if state else {"cities": [], "counties": []}
+        cities = [item["name"] for item in choices["cities"]]
+        counties = choices["counties"]
+        self.city_menu.configure(values=[ANY_CITY, *cities], state="readonly" if state else "disabled")
+        self.county_menu.configure(values=[ANY_COUNTY, *counties], state="readonly" if state else "disabled")
+        if not preserve:
+            self.city.set(ANY_CITY)
+            self.county.set(ANY_COUNTY)
+            return
+        city_matches = [name for name in cities if name.casefold() == self.city.get().strip().casefold()]
+        county_matches = [name for name in counties
+                          if watcher.county_name(name) == watcher.county_name(self.county.get())]
+        if len(city_matches) == 1:
+            self.city.set(city_matches[0])
+        if len(county_matches) == 1:
+            self.county.set(county_matches[0])
+
     def selected_state(self):
         name = self.state.get()
         if name == "All states":
@@ -314,6 +354,21 @@ class JobWatcherApp:
             if name == state_name:
                 return code
         raise ValueError("Choose a valid U.S. state.")
+
+    def selected_localities(self):
+        city = self.city.get().strip()
+        county = self.county.get().strip()
+        city = "" if city == ANY_CITY else city
+        county = "" if county == ANY_COUNTY else county
+        if self.us_only.get() and not self.remote.get():
+            state = self.selected_state()
+            if not state and (city or county):
+                raise ValueError("Choose a state for the previously saved city or county filter.")
+            if city and city not in self.city_menu["values"]:
+                raise ValueError("Choose a listed city or Any city; the previously saved city is unavailable.")
+            if county and county not in self.county_menu["values"]:
+                raise ValueError("Choose a listed county or Any county; the previously saved county is unavailable.")
+        return city, county
 
     def refresh_email_status(self):
         try:
@@ -325,11 +380,12 @@ class JobWatcherApp:
 
     def save_preferences(self):
         try:
+            city, county = self.selected_localities()
             config = config_with_preferences(self.config, self.terms.get(), self.remote.get(),
                                              self.us_only.get(), self.boards,
                                              [variable.get() for variable in self.source_vars],
                                              self.all_titles.get(), self.selected_state(),
-                                             self.city.get(), self.county.get())
+                                             city, county)
             add_existing_gmail_account(config, process_environment())
             save_config(config)
         except (OSError, ValueError) as error:
@@ -404,20 +460,21 @@ class JobWatcherApp:
 
     def show_saved(self):
         try:
+            city, county = self.selected_localities()
             path = ROOT / "matches.md"
             if not path.exists():
                 self.status.set("No saved jobs yet. Use Search and send alerts to save new matches.")
                 return
             lines = path.read_text(encoding="utf-8").splitlines()
-        except OSError as error:
+        except (OSError, ValueError) as error:
             messagebox.showerror("Could not read saved jobs", str(error), parent=self.root)
             return
         self.table.delete(*self.table.get_children())
         self.results.clear()
         local = self.us_only.get() and not self.remote.get()
         state = self.selected_state() if local else None
-        city = self.city.get() if local else ""
-        county = self.county.get() if local else ""
+        city = city if local else ""
+        county = county if local else ""
         for line in lines:
             result = parse_result(line)
             if result and (not self.us_only.get() or watcher.is_us_location(result[2], state, city, county)):
@@ -563,14 +620,53 @@ class JobWatcherApp:
         ttk.Button(frame, text="Save daily schedule", command=save).pack(anchor="e", pady=(12, 0))
 
 
+def show_splash(root, icon):
+    splash = tk.Toplevel(root, background="#0b1631")
+    splash.withdraw()
+    splash.overrideredirect(True)
+    frame = tk.Frame(splash, background="#0b1631", highlightbackground="#24496c", highlightthickness=1)
+    frame.pack(fill="both", expand=True)
+    splash.logo = icon.subsample(2)
+    tk.Label(frame, image=splash.logo, background="#0b1631").pack(pady=(15, 2))
+    tk.Label(frame, text="Job Signal Watcher", font=("Segoe UI", 20, "bold"),
+             foreground="#ffffff", background="#0b1631").pack()
+    tk.Label(frame, text="Find your next opportunity.", font=("Segoe UI", 11),
+             foreground="#b8d2df", background="#0b1631").pack(pady=(4, 0))
+    tk.Label(frame, text="Starting up...", font=("Segoe UI", 9),
+             foreground="#56e3cd", background="#0b1631").pack(pady=(18, 0))
+    root.update_idletasks()
+    width, height = max(460, frame.winfo_reqwidth()), max(310, frame.winfo_reqheight())
+    x = max(0, (splash.winfo_screenwidth() - width) // 2)
+    y = max(0, (splash.winfo_screenheight() - height) // 2)
+    splash.geometry(f"{width}x{height}+{x}+{y}")
+    splash.deiconify()
+    root.update()
+    return splash
+
+
+def finish_startup(root, splash):
+    splash.destroy()
+    root.deiconify()
+
+
 def main():
     root = tk.Tk()
+    root.withdraw()
+    splash = None
     try:
+        icon = tk.PhotoImage(file=str(ASSETS / "app-icon.png"))
+        root.iconphoto(True, icon)
+        if sys.platform == "win32":
+            root.iconbitmap(str(ASSETS / "app-icon.ico"))
+        splash = show_splash(root, icon)
         JobWatcherApp(root)
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, tk.TclError) as error:
+        if splash is not None:
+            splash.destroy()
         messagebox.showerror("Could not open Job Signal Watcher", str(error), parent=root)
         root.destroy()
         return 1
+    root.after(800, lambda: finish_startup(root, splash))
     root.mainloop()
     return 0
 

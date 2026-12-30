@@ -13,10 +13,12 @@ The app and its job watcher use Python's standard library; no separate Python pa
 1. Select **All job titles** to search without title restrictions. To search specific titles instead, clear it and enter words or phrases separated by commas.
 2. Select **Remote jobs only** if you only want remote jobs.
 3. Select **United States only (strict)** to exclude listings without an unambiguous U.S. location. The same U.S. check is applied again before email is sent.
-4. For a state, city, or county search, keep **United States only (strict)** selected and clear **Remote jobs only**. Choose a state or **All states**. Optionally enter a city and/or county; leave either field blank to include all.
+4. For a state, city, or county search, keep **United States only (strict)** selected and clear **Remote jobs only**. Choose a state to enable the city and county dropdowns. Select **Any city** or **Any county** to leave that filter unrestricted, or choose **All states** to search without either filter.
 5. Select at least one source under **Job sources**. Choose **Save search** to save these preferences; previewing or starting a search also saves them.
 
-City and county names must be explicitly present in the same listed location. For example, searching for county `Travis` can match `Austin, Travis County, TX`, but not `Austin, TX`: the app does not infer a county from a city. Many sources omit county information. Strict location filtering can exclude suitable jobs, and a source's location can still be inaccurate.
+The city list uses the Census Bureau's July 2025 population estimates and only includes places with more than 10,000 residents. It covers incorporated places and Urban Honolulu, not most unincorporated communities or metro areas. The county list includes county equivalents such as parishes. Changing states resets the city and county selections.
+
+City and county names must match the same listed location. For example, choosing `Travis County` can match `Austin, Travis County, TX`, but not `Austin, TX`: the app does not infer a county from a city. Many sources omit county information. Strict location filtering can exclude suitable jobs, and a source's location can still be inaccurate. If an older saved city is no longer available, choose a listed city or **Any city** before searching.
 
 ## 3. Preview and receive matches
 
