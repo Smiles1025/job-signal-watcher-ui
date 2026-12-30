@@ -39,7 +39,7 @@ The first alerting search can report all current matches; later searches normall
 3. Enter your Gmail address and the app password in the app, then choose **Save Gmail settings**. Use the app password, not your normal Google password.
 4. Choose **Send test email**. Check your inbox and spam folder for a message containing a test listing. The test does not send actual job matches.
 
-The app stores the app password as readable Windows user environment data; other processes running under your Windows account may be able to read it. Never paste passwords into project files or share them. If you cannot use Gmail app passwords, see the SMTP settings in [README.md](README.md).
+The app stores the app password as readable Windows user environment data; other processes running under your Windows account may be able to read it. Never paste passwords into project files or share them. If you cannot use Gmail app passwords, see the SMTP settings in [README.md](../README.md).
 Email is off by default in a new copy, even if the Windows account already has SMTP settings. Saving Gmail settings enables it for that copy.
 
 ## 5. Windows notifications
@@ -48,7 +48,7 @@ Email is off by default in a new copy, even if the Windows account already has S
 2. Run an alerting search that finds a new match while signed in. If the notification sender appears in the Windows app list, enable its notifications there.
 3. To reduce interruptions from other programs, turn off notifications for those apps in the same settings page.
 
-Windows notification delivery depends on your settings. Optional LoudToast setup, including its **Open Gmail** button and Do Not Disturb limitations, is described in [README.md](README.md#alerts).
+Windows notification delivery depends on your settings. Optional LoudToast setup, including its **Open Gmail** button and Do Not Disturb limitations, is described in [README.md](../README.md#alerts).
 
 ## 6. Schedule a daily search
 
@@ -67,4 +67,4 @@ The app does not remove other watcher schedules, which could send duplicate aler
 - **No desktop notification:** Check Windows notification settings and that you are signed in; Do Not Disturb can suppress standard notifications.
 
 Search preferences and history are stored locally in the project folder. Files such as `config.json`, `matches.md`, `seen.json`, and `watcher.log` may contain personal information and are excluded from Git; do not share them without reviewing their contents.
-To share the app without your local settings or history, build a fresh ZIP using the [distribution instructions](README.md#distribution), rather than sharing your configured folder.
+To share the app without your local settings or history, build a fresh ZIP using the [distribution instructions](../README.md#distribution), rather than sharing your configured folder.

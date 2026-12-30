@@ -2,8 +2,8 @@
 
 A small scheduled watcher that polls public job boards and alerts you only when a **new** posting matches your filters. The Python watcher uses only the standard library.
 
-For installation, see [INSTALL.md](INSTALL.md). For step-by-step search, Gmail, and notification instructions, see [HOWTO.md](HOWTO.md).
-For desktop controls, see [FORMS.md](FORMS.md); for project files and commands, see [REFEREENCE.md](REFEREENCE.md).
+For installation, see [INSTALL.md](reference/INSTALL.md). For step-by-step search, Gmail, and notification instructions, see [HOWTO.md](reference/HOWTO.md).
+For desktop controls, see [FORMS.md](reference/FORMS.md); for project files and commands, see [REFEREENCE.md](reference/REFEREENCE.md).
 
 ## What it shows
 
@@ -38,7 +38,7 @@ Requires Python 3.10+.
 Copy-Item config.example.json config.json   # then edit; config.json is git-ignored
 python watcher.py --dry-run                  # preview, saves no state
 python watcher.py                            # alert and remember
-.\register_task.ps1 -At 7:00am               # optional: run daily on Windows
+.\scripts\register_task.ps1 -At 7:00am       # optional: run daily on Windows
 ```
 
 The first real run reports every current match; later runs report only new ones.
@@ -101,7 +101,7 @@ For a new configuration, also set `"email_enabled": true` in the local `config.j
 To create a clean ZIP for another user, run:
 
 ```powershell
-python tools\build_distribution.py
+python scripts\build_distribution.py
 ```
 
 The archive is created at `dist\Job-Signal-Watcher.zip` and will not overwrite an existing file. The builder includes only an explicit list of application files and neutral example settings, not local configuration, job history, logs, environment files, or Windows email settings. Extract the ZIP to a writable folder before running the launcher; each recipient sets up their own preferences and optional Gmail alerts. Python 3.10 or later must be installed separately.
@@ -124,7 +124,7 @@ Do not share an already configured app folder: it may contain personal data. Aft
 The dropdown lists are bundled in `data\us_locations.json`; they do not update automatically. To rebuild the 2025 snapshot, download the Census Bureau's [national city estimates CSV](https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/cities/totals/sub-est2025.csv) and [national county gazetteer ZIP](https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_counties_national.zip), then run:
 
 ```powershell
-python tools\build_location_data.py C:\path\sub-est2025.csv C:\path\2025_Gaz_counties_national.zip
+python scripts\build_location_data.py C:\path\sub-est2025.csv C:\path\2025_Gaz_counties_national.zip
 ```
 
 ## Tests

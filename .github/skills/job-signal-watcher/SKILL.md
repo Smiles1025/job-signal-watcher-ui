@@ -5,13 +5,13 @@ description: Work on or troubleshoot the Job Signal Watcher desktop app, includi
 
 # Job Signal Watcher
 
-Use this skill when modifying or helping someone use this repository's job-search application. Read `README.md` for configuration and limitations and `HOWTO.md` for user-facing steps.
+Use this skill when modifying or helping someone use this repository's job-search application. Read `README.md` for configuration and limitations and `reference/HOWTO.md` for user-facing steps.
 
 ## Find the relevant code
 
 - `app.py` implements the Tkinter interface, preferences, Gmail setup, scheduling, and startup splash. `Start Job Watcher.bat` launches it on Windows.
 - `watcher.py` fetches and normalizes job sources, filters listings, tracks seen jobs, and sends alerts. `config.example.json` contains public example settings.
-- `us_states.py`, `data/us_locations.json`, and `tools/build_location_data.py` supply the offline U.S. location choices. `assets/` contains the window icon and its Windows generation script.
+- `us_states.py`, `data/us_locations.json`, and `scripts/build_location_data.py` supply the offline U.S. location choices. `assets/` contains the window icons; `scripts/generate-icons.ps1` regenerates them.
 - `tests/test_app.py` and `tests/test_watcher.py` cover the interface and watcher. Use their existing mocked network and email patterns.
 
 ## Preserve search behavior
