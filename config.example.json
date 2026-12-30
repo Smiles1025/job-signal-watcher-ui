@@ -1,12 +1,19 @@
 {
   "title_pattern": "\\b(Principal|Staff|Architect|Migration|Conversion|Workato|UKG)\\b",
   "exclude_title_pattern": "\\b(Intern|Internship)\\b",
+  "all_titles": true,
   "remote_only": true,
   "us_only": true,
   "exclude_location_pattern": "\\b(Canada|CAN|Toronto|Ontario|India|IND|Ireland|United Kingdom|UK|Germany|Australia|New Zealand|Singapore|Japan|Mexico|Brazil|Poland|POL|UAE\\w*|EMEA|APAC|LATAM)\\b",
   "boards": [
     { "name": "GitLab", "type": "greenhouse", "token": "gitlab" },
     { "name": "Ashby", "type": "ashby", "token": "ashby" },
+    { "name": "Sweetgreen", "type": "greenhouse", "token": "sweetgreen" },
+    { "name": "DoorDash", "type": "greenhouse", "token": "doordashusa" },
+    { "name": "Airbnb", "type": "greenhouse", "token": "airbnb" },
+    { "name": "Duolingo", "type": "greenhouse", "token": "duolingo" },
+    { "name": "Gusto", "type": "greenhouse", "token": "gusto" },
+    { "name": "Instacart", "type": "greenhouse", "token": "instacart" },
     {
       "name": "Workday",
       "type": "workday",

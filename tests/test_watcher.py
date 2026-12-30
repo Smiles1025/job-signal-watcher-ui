@@ -210,6 +210,92 @@ class WatcherTests(unittest.TestCase):
         self.assertEqual([posting["id"] for posting in found], ["1"])
         self.assertEqual(failed, [])
 
+    def test_us_state_filter_matches_only_unambiguous_locations(self):
+        cases = [
+            ("Austin, TX", "TX", True),
+            ("Austin, TX - Hybrid", "TX", True),
+            ("New York, NY", "NY", True),
+            ("California, United States", "CA", True),
+            ("San Francisco, CA, USA", "CA", True),
+            ("USA, CA, Pleasanton", "CA", True),
+            ("USA, CA, Canada", "CA", False),
+            ("Toronto, CA", "CA", False),
+            ("Perth, WA", "WA", False),
+            ("Seattle, WA, USA", "WA", True),
+            ("Macau, MO", "MO", False),
+            ("Atlanta, Georgia", "GA", False),
+            ("Atlanta, Georgia, USA", "GA", True),
+            ("Austin, TX; New York, NY", "TX", True),
+            ("Austin, TX; Toronto, Canada", "TX", False),
+            ("Remote, United States", "TX", False),
+            ("Remote, United States", "", True),
+            ("Austin, TX", "NY", False),
+            ("Worldwide", "", False),
+        ]
+        for location, state, expected in cases:
+            with self.subTest(location=location, state=state):
+                self.assertEqual(watcher.is_us_location(location, state), expected)
+        with self.assertRaises(ValueError):
+            watcher.is_us_location("Austin, TX", "ZZ")
+
+    def test_all_titles_and_state_are_enforced_during_collection(self):
+        config = {**CONFIG, "all_titles": True, "remote_only": False, "us_only": True, "us_state": "TX",
+                  "location_pattern": "", "exclude_title_pattern": "Intern",
+                  "boards": [{**CONFIG["boards"][0], "us_state": "NY"}]}
+        fetch = greenhouse((1, "Nurse", "Austin, TX"), (2, "Intern", "Dallas, TX"),
+                           (3, "Architect", "New York, NY"), (4, "Engineer", "Toronto, Canada"))
+        found, failed = watcher.collect(config, set(), fetch)
+        self.assertEqual([posting["id"] for posting in found], ["1", "2"])
+        self.assertEqual(failed, [])
+
+    def test_city_and_county_must_match_the_same_us_location(self):
+        cases = [
+            ("Austin, Travis County, TX", "TX", "austin", "Travis", True),
+            ("USA, TX, Austin, Travis County", "TX", "Austin", "travis county", True),
+            ("Travis County, TX", "TX", "", "Travis", True),
+            ("Austin, TX", "TX", "Austin", "Travis", False),
+            ("Austin, Travis County, TX", "TX", "Aus", "", False),
+            ("Austin, Travis County, TX", "NY", "Austin", "Travis", False),
+            ("Austin, TX", None, "Austin", "", True),
+            ("Austin, TX; Dallas, Travis County, TX", "TX", "Austin", "Travis", False),
+            ("Austin, Travis County, TX; Toronto, Canada", "TX", "Austin", "Travis", False),
+            ("United States", "", "Austin", "", False),
+            ("Austin, Texas, Canada, USA", "TX", "Austin", "", False),
+        ]
+        for location, state, city, county, expected in cases:
+            with self.subTest(location=location, city=city, county=county):
+                self.assertEqual(watcher.is_us_location(location, state, city, county), expected)
+
+    def test_collection_applies_local_filters_and_ignores_board_overrides(self):
+        config = {**CONFIG, "all_titles": True, "remote_only": False, "us_only": True, "us_state": "TX",
+                  "us_city": "Austin", "us_county": "Travis", "location_pattern": "",
+                  "boards": [{**CONFIG["boards"][0], "us_city": "Dallas", "us_county": ""}]}
+        fetch = greenhouse((1, "Nurse", "Austin, Travis County, TX"),
+                           (2, "Nurse", "Austin, TX"),
+                           (3, "Nurse", "Dallas, Travis County, TX"))
+        found, failed = watcher.collect(config, set(), fetch)
+        self.assertEqual([posting["id"] for posting in found], ["1"])
+        self.assertEqual(failed, [])
+        config["exclude_location_pattern"] = "Austin"
+        found, _ = watcher.collect(config, set(), greenhouse(
+            (4, "Nurse", "Austin, Travis County, TX; Dallas, TX")))
+        self.assertEqual(found, [])
+        config["remote_only"] = True
+        self.assertEqual(watcher.us_location_filters(config), {"state": None, "city": "", "county": ""})
+
+    def test_all_titles_searches_workday_without_fixed_terms(self):
+        config = {**CONFIG, "all_titles": True, "boards": [{
+            "name": "W", "type": "workday", "tenant": "t", "host": "wd5", "site": "s",
+            "searches": ["architect", "migration"]}]}
+        queries = []
+
+        def fetch(url, body=None):
+            queries.append(body["searchText"])
+            return b'{"jobPostings":[]}'
+
+        self.assertEqual(watcher.collect(config, set(), fetch), ([], []))
+        self.assertEqual(queries, [""])
+
     @mock.patch.dict("os.environ", {"SMTP_HOST": "smtp.example.com", "SMTP_USER": "sender@example.com",
                                    "SMTP_PASSWORD": "test", "ALERT_TO": "recipient@example.com"}, clear=True)
     @mock.patch.object(watcher.smtplib, "SMTP")
@@ -235,7 +321,42 @@ class WatcherTests(unittest.TestCase):
     def test_notify_passes_us_only_to_email(self, send_email):
         postings = [{"company": "A", "title": "Architect", "location": "United States", "url": "https://x/1"}]
         watcher.notify(postings, self.dir, us_only=True)
-        send_email.assert_called_once_with(postings, us_only=True)
+        send_email.assert_called_once_with(postings, us_only=True, state=None, city="", county="")
+
+    @mock.patch.dict("os.environ", {"SMTP_HOST": "smtp.example.com", "SMTP_USER": "sender@example.com",
+                                   "SMTP_PASSWORD": "test", "ALERT_TO": "recipient@example.com"}, clear=True)
+    @mock.patch.object(watcher.smtplib, "SMTP")
+    def test_email_rechecks_selected_state(self, smtp):
+        postings = [
+            {"company": "A", "title": "Nurse", "location": "Austin, TX", "url": "https://x/1"},
+            {"company": "B", "title": "Nurse", "location": "New York, NY", "url": "https://x/2"},
+            {"company": "C", "title": "Nurse", "location": "Toronto, CA", "url": "https://x/3"},
+        ]
+        watcher.send_email(postings, us_only=True, state="TX")
+        message = smtp.return_value.__enter__.return_value.send_message.call_args.args[0]
+        self.assertEqual(message["Subject"], "1 new job match(es)")
+        self.assertIn("https://x/1", message.get_content())
+        self.assertNotIn("https://x/2", message.get_content())
+        self.assertNotIn("https://x/3", message.get_content())
+
+    @mock.patch.dict("os.environ", {"SMTP_HOST": "smtp.example.com", "SMTP_USER": "sender@example.com",
+                                   "SMTP_PASSWORD": "test", "ALERT_TO": "recipient@example.com"}, clear=True)
+    @mock.patch.object(watcher.smtplib, "SMTP")
+    def test_email_rechecks_city_and_county(self, smtp):
+        postings = [
+            {"company": "A", "title": "Nurse", "location": "Austin, Travis County, TX", "url": "https://x/1"},
+            {"company": "B", "title": "Nurse", "location": "Austin, TX", "url": "https://x/2"},
+            {"company": "C", "title": "Nurse", "location": "Dallas, Travis County, TX", "url": "https://x/3"},
+        ]
+        watcher.send_email(postings, us_only=True, state="TX", city="Austin", county="Travis")
+        message = smtp.return_value.__enter__.return_value.send_message.call_args.args[0]
+        self.assertEqual(message["Subject"], "1 new job match(es)")
+        self.assertIn("https://x/1", message.get_content())
+        self.assertNotIn("https://x/2", message.get_content())
+        self.assertNotIn("https://x/3", message.get_content())
+        smtp.reset_mock()
+        watcher.send_email(postings[1:], us_only=True, state="TX", city="Austin", county="Travis")
+        smtp.assert_not_called()
 
 
 class ToastTests(unittest.TestCase):

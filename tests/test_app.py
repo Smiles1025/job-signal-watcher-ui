@@ -35,6 +35,18 @@ class PreferenceTests(unittest.TestCase):
         config = app.config_with_preferences(self.config, "", True, True, self.boards, [True, False])
         self.assertEqual(config["title_pattern"], self.config["title_pattern"])
 
+    def test_all_titles_and_state_preserve_existing_keywords(self):
+        config = app.config_with_preferences(self.config, "Nurse", False, True, self.boards,
+                                             [True, False], all_titles=True, us_state="TX",
+                                             us_city=" Austin ", us_county=" Travis ")
+        self.assertTrue(config["all_titles"])
+        self.assertEqual(config["us_state"], "TX")
+        self.assertEqual((config["us_city"], config["us_county"]), ("Austin", "Travis"))
+        self.assertEqual(config["title_pattern"], self.config["title_pattern"])
+        with self.assertRaisesRegex(ValueError, "valid U.S. state"):
+            app.config_with_preferences(self.config, "", False, True, self.boards,
+                                        [True, False], us_state="ZZ")
+
     def test_job_result_parser_rejects_non_results(self):
         self.assertEqual(app.parse_result("- Acme | Architect | Remote, US | https://example.com\n"),
                          ("Acme", "Architect", "Remote, US", "https://example.com"))
@@ -54,10 +66,27 @@ class PreferenceTests(unittest.TestCase):
     def test_save_config_is_local_and_round_trips(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            with mock.patch.object(app, "ROOT", root), mock.patch.object(app, "CONFIG", root / "config.json"):
+            default = root / "config.example.json"
+            default.write_text(json.dumps(self.config), encoding="utf-8")
+            with mock.patch.object(app, "ROOT", root), mock.patch.object(app, "CONFIG", root / "config.json"), \
+                    mock.patch.object(app, "DEFAULT_CONFIG", default):
                 app.save_config(self.config)
                 self.assertEqual(app.load_config(), self.config)
-                self.assertEqual(sorted(p.name for p in root.iterdir()), ["config.json"])
+                self.assertEqual(sorted(p.name for p in root.iterdir()), ["config.example.json", "config.json"])
+
+    def test_new_default_sources_are_added_without_reenabling_disabled_sources(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            default = root / "config.example.json"
+            config = root / "config.json"
+            default.write_text(json.dumps({"boards": self.boards}), encoding="utf-8")
+            config.write_text(json.dumps({"boards": [], "ui_disabled_boards": [self.boards[0]],
+                                          "ui_keywords": "Nurse"}), encoding="utf-8")
+            with mock.patch.object(app, "CONFIG", config), mock.patch.object(app, "DEFAULT_CONFIG", default):
+                result = app.load_config()
+            self.assertEqual(result["boards"], [self.boards[1]])
+            self.assertEqual(result["ui_disabled_boards"], [self.boards[0]])
+            self.assertEqual(result["ui_keywords"], "Nurse")
 
     def test_existing_gmail_recipient_enables_inbox_button_without_overwriting_choice(self):
         config = {}
@@ -107,6 +136,22 @@ class DesktopSmokeTests(unittest.TestCase):
                     mock.patch.object(app, "DEFAULT_CONFIG", default), mock.patch.object(app, "process_environment",
                                                                                       return_value=dict(os.environ)):
                 window = app.JobWatcherApp(root)
+                window.all_titles.set(True)
+                self.assertEqual(str(window.terms_entry.cget("state")), "disabled")
+                window.all_titles.set(False)
+                self.assertEqual(str(window.terms_entry.cget("state")), "normal")
+                self.assertEqual(window.state_frame.winfo_manager(), "")
+                window.remote.set(False)
+                root.update_idletasks()
+                self.assertEqual(window.state_frame.winfo_manager(), "grid")
+                window.state.set("Texas")
+                window.city.set("Austin")
+                window.county.set("Travis")
+                self.assertEqual(window.selected_state(), "TX")
+                window.us_only.set(False)
+                self.assertEqual(window.state_frame.winfo_manager(), "")
+                window.us_only.set(True)
+                window.remote.set(True)
                 window.start_search(True)
                 deadline = time.monotonic() + 10
                 while window.process is not None and time.monotonic() < deadline:
@@ -122,6 +167,19 @@ class DesktopSmokeTests(unittest.TestCase):
                 window.show_saved()
                 self.assertEqual(len(window.table.get_children()), 1)
                 self.assertIn("1 saved", window.status.get())
+                (directory / "matches.md").write_text(
+                    "- One | Nurse | Austin, Travis County, TX | https://example.com/1\n"
+                    "- Two | Nurse | New York, NY | https://example.com/2\n"
+                    "- Three | Nurse | Perth, WA | https://example.com/3\n"
+                    "- Four | Nurse | Austin, TX | https://example.com/4\n", encoding="utf-8")
+                window.remote.set(False)
+                window.show_saved()
+                self.assertEqual(len(window.table.get_children()), 1)
+                self.assertEqual(window.table.item(window.table.get_children()[0])["values"][0], "One")
+                self.assertTrue(window.save_preferences())
+                saved = json.loads((directory / "config.json").read_text(encoding="utf-8"))
+                self.assertEqual(saved["us_state"], "TX")
+                self.assertEqual((saved["us_city"], saved["us_county"]), ("Austin", "Travis"))
 
 
 if __name__ == "__main__":

@@ -17,6 +17,8 @@ import xml.etree.ElementTree as ET
 from email.message import EmailMessage
 from pathlib import Path
 
+from us_states import AMBIGUOUS_CODES, STATE_NAMES, STATES
+
 ROOT = Path(__file__).resolve().parent
 WORKDAY_PAGE = 20
 # "Not remote", "non-remote" and "remote sensing" are not evidence of a remote job.
@@ -30,6 +32,11 @@ US_LOCATION = re.compile(
     r"(?:(?:fully\s+)?remote|work\s+from\s+home|home\s+office)?\s*[-,:()]*\s*",
     re.I,
 )
+NON_US_REGIONS = frozenset({
+    "canada", "mexico", "brazil", "france", "germany", "india", "ireland",
+    "united kingdom", "uk", "australia", "new zealand", "singapore", "japan",
+    "poland", "united arab emirates", "uae", "emea", "apac", "latam", "europe",
+})
 log = logging.getLogger("watcher")
 
 
@@ -179,12 +186,74 @@ def title_matches(title, config):
     return bool(re.search(config["title_pattern"], title, re.I))
 
 
-def is_us_location(location):
+def county_name(text):
+    return re.sub(r"\s+county$", "", text.strip(), flags=re.I).strip().casefold()
+
+
+def us_place_details(place):
+    """Return whether a location is U.S. and its state, city and county, when listed."""
+    if US_LOCATION.fullmatch(place):
+        return True, None, "", ""
+    clean = re.sub(r"\s*(?:[-–—]\s*|\()\s*(?:hybrid|on[ -]?site|remote)\s*\)?\s*$",
+                   "", place, flags=re.I).strip()
+    parts = [part.strip() for part in clean.split(",")]
+    country = r"(?:the\s+)?(?:united\s+states(?:\s+of\s+america)?|u\.?s\.?a?\.?)"
+    has_country = False
+    prefix_country = False
+    if len(parts) > 1 and re.fullmatch(country, parts[0], re.I):
+        parts.pop(0)
+        has_country = prefix_country = True
+    elif len(parts) > 1 and re.fullmatch(country, parts[-1], re.I):
+        parts.pop()
+        has_country = True
+    if not parts or len(parts) > 3 or any(not part or part.casefold() in NON_US_REGIONS for part in parts):
+        return False, None, "", ""
+    candidate = parts.pop(0 if prefix_country and len(parts) > 1 else -1)
+    code = STATE_NAMES.get(candidate.casefold())
+    if code == "GA" and not has_country:
+        return False, None, "", ""
+    if not code and candidate in STATES:
+        code = candidate
+        if code in AMBIGUOUS_CODES and not has_country:
+            return False, None, "", ""
+    if not code:
+        return False, None, "", ""
+    cities, counties = [], []
+    for part in parts:
+        if re.search(r"\s+county$", part, re.I):
+            counties.append(county_name(part))
+        else:
+            cities.append(part.casefold())
+    if len(cities) > 1 or len(counties) > 1:
+        return False, None, "", ""
+    return True, code, cities[0] if cities else "", counties[0] if counties else ""
+
+
+def is_us_location(location, state=None, city="", county=""):
+    if state is None and (city.strip() or county.strip()):
+        state = ""
+    if state is not None and state and state not in STATES:
+        raise ValueError(f"Unknown U.S. state: {state}")
     places = [place.strip() for place in location.split(";")]
-    return bool(places) and all(place and US_LOCATION.fullmatch(place) for place in places)
+    if state is None:
+        return bool(places) and all(place and US_LOCATION.fullmatch(place) for place in places)
+    city, county = city.strip().casefold(), county_name(county)
+    parsed = [us_place_details(place) if place else (False, None, "", "") for place in places]
+    return all(valid for valid, _, _, _ in parsed) and any(
+        (not state or code == state) and (not city or place_city == city)
+        and (not county or place_county == county)
+        for _, code, place_city, place_county in parsed
+    )
 
 
-def location_matches(posting, rules):
+def us_location_filters(config):
+    local = config.get("us_only") and not config.get("remote_only")
+    return {"state": config.get("us_state", "") if local else None,
+            "city": config.get("us_city", "").strip() if local else "",
+            "county": config.get("us_county", "").strip() if local else ""}
+
+
+def location_matches(posting, rules, place_filter=None):
     wanted = rules.get("location_pattern")
     unwanted = rules.get("exclude_location_pattern")
     remote_only = rules.get("remote_only")
@@ -204,16 +273,22 @@ def location_matches(posting, rules):
         return not remote_only or remote or bool(re.search(REMOTE, place, re.I))
 
     # Each ";"-separated place is judged alone; one acceptable place is enough.
-    return any(acceptable(place.strip()) for place in posting["location"].split(";"))
+    return any(acceptable(place) and (place_filter is None or place_filter(place))
+               for place in (part.strip() for part in posting["location"].split(";")))
 
 
 def collect(config, seen, fetch=http):
     """Return (new matching postings, names of boards that failed)."""
     found, failed, keys = [], [], set(seen)
+    filters = us_location_filters(config)
+    state = filters["state"]
+    if state and state not in STATES:
+        raise ValueError(f"Unknown U.S. state: {state}")
     for board in config["boards"]:
         name = board["name"]
         try:
-            postings = FETCHERS[board["type"]](board, fetch)
+            source = {**board, "searches": [""]} if config.get("all_titles") and board["type"] == "workday" else board
+            postings = FETCHERS[board["type"]](source, fetch)
         except Exception:
             log.exception("Could not read %s", name)
             failed.append(name)
@@ -222,12 +297,14 @@ def collect(config, seen, fetch=http):
         rules = {**config, **board}
         for posting in postings:
             key = f"{board['type']}:{name}:{posting['id']}"
-            if key in keys or not title_matches(posting["title"], rules):
+            if key in keys or (not config.get("all_titles") and not title_matches(posting["title"], rules)):
                 continue
             if "detail" in posting:
                 resolve_location(posting, fetch)
             posting["remote"] = board.get("all_remote", False)
-            if (not config.get("us_only") or is_us_location(posting["location"])) and location_matches(posting, rules):
+            us_only = config.get("us_only")
+            if (not us_only or is_us_location(posting["location"], **filters)) and location_matches(
+                    posting, rules, lambda place: not us_only or is_us_location(place, **filters)):
                 keys.add(key)
                 found.append({"company": name, **posting, "key": key})
     return found, failed
@@ -240,9 +317,9 @@ def format_matches(found):
     )
 
 
-def send_email(found, us_only=False):
+def send_email(found, us_only=False, state=None, city="", county=""):
     if us_only:
-        eligible = [posting for posting in found if is_us_location(posting["location"])]
+        eligible = [posting for posting in found if is_us_location(posting["location"], state, city, county)]
         if len(eligible) != len(found):
             log.warning("Excluded %d non-US or ambiguous postings from email", len(found) - len(eligible))
         found = eligible
@@ -319,13 +396,13 @@ def toast(title, body, gmail_account=""):
         log.warning("Desktop notification failed", exc_info=True)
 
 
-def notify(found, directory, gmail_account="", us_only=False):
+def notify(found, directory, gmail_account="", us_only=False, state=None, city="", county=""):
     stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     with open(directory / "matches.md", "a", encoding="utf-8") as report:
         report.write(f"\n## {stamp}\n\n{format_matches(found)}\n")
     toast(f"{len(found)} new job match(es)", f"{found[0]['company']}: {found[0]['title']}", gmail_account)
     if os.environ.get("SMTP_HOST"):
-        send_email(found, us_only=us_only)
+        send_email(found, us_only=us_only, state=state, city=city, county=county)
 
 
 def run(config, directory, dry_run=False, fetch=http, notifier=None):
@@ -339,7 +416,8 @@ def run(config, directory, dry_run=False, fetch=http, notifier=None):
         # State is saved only after notifying, so a failed alert is retried next run.
         if notifier is None:
             notifier = functools.partial(notify, gmail_account=config.get("gmail_account", ""),
-                                         us_only=config.get("us_only", False))
+                                         us_only=config.get("us_only", False),
+                                         **us_location_filters(config))
         notifier(found, directory)
         temp = state.with_suffix(".tmp")
         temp.write_text(json.dumps(sorted(seen | {p["key"] for p in found})), encoding="utf-8")

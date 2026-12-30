@@ -2,11 +2,13 @@
 
 A small scheduled watcher that polls public job boards and alerts you only when a **new** posting matches your filters. The Python watcher uses only the standard library.
 
+For step-by-step Windows, search, Gmail, and notification instructions, see [HOWTO.md](HOWTO.md).
+
 ## What it shows
 
 - **Several sources, one shape:** Greenhouse, Lever, Ashby, Rippling, Workday and RSS/Atom are normalized into one record.
-- **No duplicate alerts:** postings already reported are remembered in `seen.json`.
-- **No silently lost alerts:** state is saved only after notification succeeds.
+- **Repeat alerts reduced:** successfully recorded postings are remembered in `seen.json`.
+- **Retry on email failure:** state is saved after notification processing, so an email failure can be retried.
 - **Failure isolation:** one broken board does not stop the others; failures are logged and surfaced.
 - **Tested** on Windows and Linux in CI.
 
@@ -14,7 +16,7 @@ A small scheduled watcher that polls public job boards and alerts you only when 
 
 On Windows, install Python 3.10 or later from [python.org](https://www.python.org/downloads/windows/) and select **Add Python to PATH** during installation. Double-click **Start Job Watcher.bat**.
 
-1. Choose job title keywords, remote and U.S. filters, and the sources to check.
+1. Select **All job titles** or enter keywords, then choose remote and U.S. filters and the sources to check. When U.S.-only is on and remote-only is off, choose a state or **All states**, and optionally enter a city or county.
 2. Select **Preview new jobs** to see results without alerts or marking jobs as seen.
 3. Select **Email setup** to configure Gmail and **Send test email** to verify it.
 4. Select **Search and send alerts** to report and remember new matches. Select a result and choose **Open selected job** to visit it. **Show saved jobs** displays previous matches.
@@ -45,8 +47,11 @@ On Linux or macOS, schedule with cron: `0 7 * * * python3 /path/to/watcher.py`
 |---|---|
 | `title_pattern` | Case-insensitive regex a title must match |
 | `exclude_title_pattern` | Optional regex that rejects a title |
+| `all_titles` | When true, search all job titles and ignore title inclusion and exclusion patterns. Workday uses an unrestricted search |
 | `remote_only` | Optional, default `false`. Keep only postings whose location or title says `remote`, `work from home` or `home office`, or that come from an `all_remote` board |
-| `us_only` | Optional, default `false`. Require explicit, unambiguous U.S.-only country-level location labels. Also recheck listings immediately before email; board overrides cannot disable it |
+| `us_only` | Optional, default `false`. Require an unambiguous U.S. location. Also recheck listings immediately before email; board overrides cannot disable it |
+| `us_state` | Optional two-letter U.S. state code. Applied only when `us_only` is true and `remote_only` is false; an empty value searches all states |
+| `us_city`, `us_county` | Optional exact city and county names. Applied alongside the state under the same conditions; blank values do not filter |
 | `location_pattern` | Optional regex for location; postings with no listed location pass it |
 | `exclude_location_pattern` | Optional regex that rejects a location. In a `;`-separated list, each place is judged alone |
 | `boards` | Sources to poll |
@@ -60,7 +65,7 @@ On Linux or macOS, schedule with cron: `0 7 * * * python3 /path/to/watcher.py`
 | `workday` | `tenant`, `host`, `site`, `searches`, `max_pages` | `<tenant>.<host>.myworkdayjobs.com/<site>` |
 | `rss` | `url` | Any RSS 2.0, RSS 1.0 or Atom feed |
 
-Every board also needs a `name`. A board can override any filter above for its own postings.
+Every board also needs a `name`. Boards can override title and location patterns, but global all-title, U.S., state, city, and county settings take precedence.
 
 ### RSS and Atom feeds
 
@@ -87,7 +92,9 @@ For email, set these environment variables (use an app password, never your main
 ## Limitations
 
 - Location filtering is text matching and does not confirm a role is open to a particular country.
-- With `us_only`, mixed-country, worldwide, missing, city- and state-level locations are excluded, even when a role might be open to U.S. applicants. Source data can still be inaccurate.
+- With `us_only`, mixed-country, worldwide, and missing locations are excluded. Remote-only searches require country-level labels. For non-remote searches, recognizable state locations are also accepted, but ambiguous codes such as `CA` and the name `Georgia` require an explicit U.S. country label. A selected state must appear in the location. Source data can still be inaccurate.
+- City and county filters only match names explicitly listed in the same location as the selected state. County matching requires a labeled county, such as `Travis County`. Many job boards omit counties, so enabling that filter may return few or no results; the app does not infer a county from a city.
+- The new Sweetgreen, DoorDash, Airbnb, Duolingo, Gusto, and Instacart sources are individual employer job boards, not comprehensive job aggregators. They include roles in multiple fields but cannot cover every job.
 - Pay is not filtered; most of these feeds do not provide it consistently.
 - Workday results are limited to `max_pages` (20 postings each) per search term.
 - The Rippling and Workday endpoints are the ones their public career pages use and may change without notice.

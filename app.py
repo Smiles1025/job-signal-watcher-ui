@@ -15,6 +15,7 @@ from tkinter import messagebox, ttk
 from urllib.parse import urlparse
 
 import watcher
+from us_states import STATES
 
 ROOT = Path(__file__).resolve().parent
 CONFIG = ROOT / "config.json"
@@ -24,9 +25,18 @@ TASK_NAME = "JobSignalWatcherUI"
 
 
 def load_config():
-    path = CONFIG if CONFIG.exists() else DEFAULT_CONFIG
-    with path.open(encoding="utf-8-sig") as file:
-        return json.load(file)
+    with DEFAULT_CONFIG.open(encoding="utf-8-sig") as file:
+        defaults = json.load(file)
+    if not CONFIG.exists():
+        return defaults
+    with CONFIG.open(encoding="utf-8-sig") as file:
+        config = json.load(file)
+    existing = config.get("boards", []) + config.get("ui_disabled_boards", [])
+    known = {(board["type"], board["name"]) for board in existing}
+    config["boards"] = config.get("boards", []) + [
+        board for board in defaults.get("boards", []) if (board["type"], board["name"]) not in known
+    ]
+    return config
 
 
 def save_config(config):
@@ -50,18 +60,25 @@ def keywords_from_config(config):
     return ", ".join(term.strip() for term in match.group(1).split("|")) if match else ""
 
 
-def config_with_preferences(config, terms, remote_only, us_only, boards, selected):
+def config_with_preferences(config, terms, remote_only, us_only, boards, selected, all_titles=False, us_state="",
+                            us_city="", us_county=""):
     if not any(selected):
         raise ValueError("Choose at least one job source.")
+    if us_state and us_state not in STATES:
+        raise ValueError("Choose a valid U.S. state.")
     result = dict(config)
     keywords = [term.strip() for term in terms.split(",") if term.strip()]
-    if keywords:
+    if keywords and not all_titles:
         result["title_pattern"] = r"(?<!\w)(?:" + "|".join(re.escape(term) for term in keywords) + r")(?!\w)"
         result["ui_keywords"] = ", ".join(keywords)
-    elif result.get("ui_keywords"):
+    elif not all_titles and result.get("ui_keywords"):
         raise ValueError("Enter at least one job title keyword.")
+    result["all_titles"] = all_titles
     result["remote_only"] = remote_only
     result["us_only"] = us_only
+    result["us_state"] = us_state
+    result["us_city"] = us_city.strip()
+    result["us_county"] = us_county.strip()
     result["boards"] = [board for board, enabled in zip(boards, selected) if enabled]
     result["ui_disabled_boards"] = [board for board, enabled in zip(boards, selected) if not enabled]
     return result
@@ -154,14 +171,25 @@ class JobWatcherApp:
         enabled_count = len(self.config.get("boards", []))
         self.source_vars = [tk.BooleanVar(value=i < enabled_count) for i in range(len(self.boards))]
         self.terms = tk.StringVar(value=keywords_from_config(self.config))
+        self.all_titles = tk.BooleanVar(value=self.config.get("all_titles", False))
         self.remote = tk.BooleanVar(value=self.config.get("remote_only", False))
         self.us_only = tk.BooleanVar(value=self.config.get("us_only", False))
+        state_code = self.config.get("us_state", "")
+        if state_code and state_code not in STATES:
+            raise ValueError(f"Unknown U.S. state in saved settings: {state_code}")
+        self.state = tk.StringVar(value=STATES.get(state_code, "All states"))
+        self.city = tk.StringVar(value=self.config.get("us_city", ""))
+        self.county = tk.StringVar(value=self.config.get("us_county", ""))
         self.status = tk.StringVar(value="Ready. Preview results without sending alerts, or search for new jobs.")
         self.email_status = tk.StringVar()
         self.events = queue.Queue()
         self.process = None
         self.results = {}
         self.create_widgets()
+        self.all_titles.trace_add("write", self.update_filter_controls)
+        self.remote.trace_add("write", self.update_filter_controls)
+        self.us_only.trace_add("write", self.update_filter_controls)
+        self.update_filter_controls()
         self.refresh_email_status()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.after(100, self.handle_events)
@@ -197,23 +225,36 @@ class JobWatcherApp:
         preferences = ttk.LabelFrame(self.root, text="Your search", padding=12)
         preferences.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 10))
         preferences.columnconfigure(1, weight=1)
-        ttk.Label(preferences, text="Job title keywords").grid(row=0, column=0, sticky="w", padx=(0, 10))
+        ttk.Checkbutton(preferences, text="All job titles", variable=self.all_titles).grid(
+            row=0, column=1, sticky="w")
+        ttk.Label(preferences, text="Job title keywords").grid(row=1, column=0, sticky="w", padx=(0, 10))
         self.terms_entry = ttk.Entry(preferences, textvariable=self.terms)
-        self.terms_entry.grid(row=0, column=1, sticky="ew")
-        ttk.Label(preferences, text="Separate words or phrases with commas. Leave blank to keep the current filter.").grid(
-            row=1, column=1, sticky="w", pady=(3, 5))
+        self.terms_entry.grid(row=1, column=1, sticky="ew")
+        ttk.Label(preferences, text="Separate words or phrases with commas.").grid(
+            row=2, column=1, sticky="w", pady=(3, 5))
         checks = ttk.Frame(preferences)
-        checks.grid(row=2, column=1, sticky="w")
+        checks.grid(row=3, column=1, sticky="w")
         ttk.Checkbutton(checks, text="Remote jobs only", variable=self.remote).pack(side="left", padx=(0, 20))
         ttk.Checkbutton(checks, text="United States only (strict)", variable=self.us_only).pack(side="left")
-        ttk.Label(preferences, text="Strict U.S. filtering excludes unclear, worldwide, and mixed-country locations.").grid(
-            row=3, column=1, sticky="w", pady=(3, 5))
-        ttk.Label(preferences, text="Job sources").grid(row=4, column=0, sticky="nw", padx=(0, 10))
+        self.state_frame = ttk.Frame(preferences)
+        self.state_frame.grid(row=4, column=1, sticky="w", pady=(5, 0))
+        ttk.Label(self.state_frame, text="State").pack(side="left", padx=(0, 10))
+        self.state_menu = ttk.Combobox(self.state_frame, textvariable=self.state, state="readonly",
+                                       values=["All states", *sorted(STATES.values())], width=24)
+        self.state_menu.pack(side="left")
+        ttk.Label(self.state_frame, text="City").pack(side="left", padx=(12, 4))
+        ttk.Entry(self.state_frame, textvariable=self.city, width=15).pack(side="left")
+        ttk.Label(self.state_frame, text="County").pack(side="left", padx=(12, 4))
+        ttk.Entry(self.state_frame, textvariable=self.county, width=15).pack(side="left")
+        ttk.Label(preferences, text="City and county are optional; a county must be listed in the job location.\n"
+                                   "Strict U.S. filtering excludes unclear, worldwide, and mixed-country locations.").grid(
+            row=5, column=1, sticky="w", pady=(3, 5))
+        ttk.Label(preferences, text="Job sources").grid(row=6, column=0, sticky="nw", padx=(0, 10))
         sources = ttk.Frame(preferences)
-        sources.grid(row=4, column=1, sticky="ew")
+        sources.grid(row=6, column=1, sticky="ew")
         for index, (board, variable) in enumerate(zip(self.boards, self.source_vars)):
             ttk.Checkbutton(sources, text=board["name"], variable=variable).grid(
-                row=index // 3, column=index % 3, sticky="w", padx=(0, 18))
+                row=index // 4, column=index % 4, sticky="w", padx=(0, 18))
 
         results = ttk.LabelFrame(self.root, text="Results", padding=10)
         results.grid(row=2, column=0, sticky="nsew", padx=18)
@@ -258,6 +299,22 @@ class JobWatcherApp:
         ttk.Label(footer, textvariable=self.email_status).grid(row=2, column=0, sticky="w", pady=(8, 0))
         ttk.Label(footer, textvariable=self.status, wraplength=950).grid(row=3, column=0, sticky="w", pady=(4, 0))
 
+    def update_filter_controls(self, *_):
+        self.terms_entry.configure(state="disabled" if self.all_titles.get() else "normal")
+        if self.us_only.get() and not self.remote.get():
+            self.state_frame.grid()
+        else:
+            self.state_frame.grid_remove()
+
+    def selected_state(self):
+        name = self.state.get()
+        if name == "All states":
+            return ""
+        for code, state_name in STATES.items():
+            if name == state_name:
+                return code
+        raise ValueError("Choose a valid U.S. state.")
+
     def refresh_email_status(self):
         try:
             env = process_environment()
@@ -270,7 +327,9 @@ class JobWatcherApp:
         try:
             config = config_with_preferences(self.config, self.terms.get(), self.remote.get(),
                                              self.us_only.get(), self.boards,
-                                             [variable.get() for variable in self.source_vars])
+                                             [variable.get() for variable in self.source_vars],
+                                             self.all_titles.get(), self.selected_state(),
+                                             self.city.get(), self.county.get())
             add_existing_gmail_account(config, process_environment())
             save_config(config)
         except (OSError, ValueError) as error:
@@ -355,9 +414,13 @@ class JobWatcherApp:
             return
         self.table.delete(*self.table.get_children())
         self.results.clear()
+        local = self.us_only.get() and not self.remote.get()
+        state = self.selected_state() if local else None
+        city = self.city.get() if local else ""
+        county = self.county.get() if local else ""
         for line in lines:
             result = parse_result(line)
-            if result and (not self.us_only.get() or watcher.is_us_location(result[2])):
+            if result and (not self.us_only.get() or watcher.is_us_location(result[2], state, city, county)):
                 self.add_result(result)
         self.status.set(f"Showing {len(self.results)} saved jobs. Your current U.S. filter applies.")
 
