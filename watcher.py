@@ -186,11 +186,14 @@ def title_matches(title, config):
     return bool(re.search(config["title_pattern"], title, re.I))
 
 
+COUNTY_SUFFIX = r"(?:city and borough|census area|planning region|county|parish|borough|municipality)"
+
+
 def county_name(text):
-    return re.sub(r"\s+county$", "", text.strip(), flags=re.I).strip().casefold()
+    return re.sub(rf"\s+(?:{COUNTY_SUFFIX}|city)$", "", text.strip(), flags=re.I).strip().casefold()
 
 
-def us_place_details(place):
+def us_place_details(place, selected_county=""):
     """Return whether a location is U.S. and its state, city and county, when listed."""
     if US_LOCATION.fullmatch(place):
         return True, None, "", ""
@@ -220,10 +223,16 @@ def us_place_details(place):
         return False, None, "", ""
     cities, counties = [], []
     for part in parts:
-        if re.search(r"\s+county$", part, re.I):
+        if re.search(rf"\s+{COUNTY_SUFFIX}$", part, re.I):
             counties.append(county_name(part))
+        elif re.search(r"\s+city$", part, re.I) and part.casefold() == selected_county.casefold():
+            counties.append(county_name(part))
+            cities.append(re.sub(r"\s+city$", "", part, flags=re.I).casefold())
         else:
             cities.append(part.casefold())
+    if code == "DC" and selected_county.casefold() == "district of columbia":
+        counties.append("district of columbia")
+    cities = list(dict.fromkeys(cities))
     if len(cities) > 1 or len(counties) > 1:
         return False, None, "", ""
     return True, code, cities[0] if cities else "", counties[0] if counties else ""
@@ -237,10 +246,11 @@ def is_us_location(location, state=None, city="", county=""):
     places = [place.strip() for place in location.split(";")]
     if state is None:
         return bool(places) and all(place and US_LOCATION.fullmatch(place) for place in places)
+    selected_county = county.strip()
     city, county = city.strip().casefold(), county_name(county)
-    parsed = [us_place_details(place) if place else (False, None, "", "") for place in places]
+    parsed = [us_place_details(place, selected_county) if place else (False, None, "", "") for place in places]
     return all(valid for valid, _, _, _ in parsed) and any(
-        (not state or code == state) and (not city or place_city == city)
+        (not state or code == state) and (not city or place_city in (city, f"{city} city"))
         and (not county or place_county == county)
         for _, code, place_city, place_county in parsed
     )
@@ -396,12 +406,12 @@ def toast(title, body, gmail_account=""):
         log.warning("Desktop notification failed", exc_info=True)
 
 
-def notify(found, directory, gmail_account="", us_only=False, state=None, city="", county=""):
+def notify(found, directory, gmail_account="", us_only=False, state=None, city="", county="", email_enabled=True):
     stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     with open(directory / "matches.md", "a", encoding="utf-8") as report:
         report.write(f"\n## {stamp}\n\n{format_matches(found)}\n")
     toast(f"{len(found)} new job match(es)", f"{found[0]['company']}: {found[0]['title']}", gmail_account)
-    if os.environ.get("SMTP_HOST"):
+    if email_enabled and os.environ.get("SMTP_HOST"):
         send_email(found, us_only=us_only, state=state, city=city, county=county)
 
 
@@ -417,6 +427,7 @@ def run(config, directory, dry_run=False, fetch=http, notifier=None):
         if notifier is None:
             notifier = functools.partial(notify, gmail_account=config.get("gmail_account", ""),
                                          us_only=config.get("us_only", False),
+                                         email_enabled=config.get("email_enabled", True),
                                          **us_location_filters(config))
         notifier(found, directory)
         temp = state.with_suffix(".tmp")

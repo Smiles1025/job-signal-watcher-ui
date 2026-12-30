@@ -96,6 +96,15 @@ class WatcherTests(unittest.TestCase):
             watcher.run(config, self.dir, fetch=greenhouse((1, "Principal Engineer", "Remote")))
         self.assertEqual(notifier.call_args.kwargs["gmail_account"], "person@example.com")
 
+    @mock.patch.dict("os.environ", {"SMTP_HOST": "smtp.example.com"}, clear=True)
+    @mock.patch.object(watcher, "send_email")
+    def test_fresh_configuration_does_not_send_using_inherited_email(self, send_email):
+        config = {**CONFIG, "email_enabled": False}
+        with contextlib.redirect_stdout(io.StringIO()):
+            watcher.run(config, self.dir, fetch=greenhouse((1, "Principal Engineer", "Remote")))
+        send_email.assert_not_called()
+        self.assertTrue((self.dir / "seen.json").exists())
+
     def test_one_broken_board_does_not_block_others(self):
         config = {**CONFIG, "boards": [{"name": "Bad", "type": "lever", "token": "bad"}, *CONFIG["boards"]]}
         good = greenhouse((1, "Principal Engineer", "Remote"))
@@ -257,6 +266,12 @@ class WatcherTests(unittest.TestCase):
             ("Austin, Travis County, TX", "TX", "Aus", "", False),
             ("Austin, Travis County, TX", "NY", "Austin", "Travis", False),
             ("Austin, TX", None, "Austin", "", True),
+            ("New Orleans, Orleans Parish, LA, USA", "LA", "New Orleans", "Orleans Parish", True),
+            ("Anchorage Municipality, AK", "AK", "", "Anchorage Municipality", True),
+            ("Washington, DC", "DC", "Washington", "District of Columbia", True),
+            ("Baltimore city, MD, USA", "MD", "Baltimore", "Baltimore city", True),
+            ("Oklahoma City, OK", "OK", "Oklahoma City", "", True),
+            ("New York City, NY", "NY", "New York", "", True),
             ("Austin, TX; Dallas, Travis County, TX", "TX", "Austin", "Travis", False),
             ("Austin, Travis County, TX; Toronto, Canada", "TX", "Austin", "Travis", False),
             ("United States", "", "Austin", "", False),

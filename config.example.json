@@ -1,9 +1,10 @@
 {
-  "title_pattern": "\\b(Principal|Staff|Architect|Migration|Conversion|Workato|UKG)\\b",
-  "exclude_title_pattern": "\\b(Intern|Internship)\\b",
+  "title_pattern": ".*",
+  "exclude_title_pattern": "",
   "all_titles": true,
   "remote_only": true,
   "us_only": true,
+  "email_enabled": false,
   "exclude_location_pattern": "\\b(Canada|CAN|Toronto|Ontario|India|IND|Ireland|United Kingdom|UK|Germany|Australia|New Zealand|Singapore|Japan|Mexico|Brazil|Poland|POL|UAE\\w*|EMEA|APAC|LATAM)\\b",
   "boards": [
     { "name": "GitLab", "type": "greenhouse", "token": "gitlab" },
@@ -20,7 +21,7 @@
       "tenant": "workday",
       "host": "wd5",
       "site": "Workday",
-      "searches": ["architect", "migration"]
+      "searches": [""]
     },
     {
       "name": "We Work Remotely",

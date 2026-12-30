@@ -6,4 +6,5 @@ seen.tmp
 matches.md
 watcher.log
 .env
+dist/
 __pycache__/

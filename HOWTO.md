@@ -2,21 +2,26 @@
 
 ## 1. Start the app
 
+For complete ZIP installation instructions, see [INSTALL.md](INSTALL.md).
+
 1. Install Python 3.10 or later from [python.org](https://www.python.org/downloads/windows/). During installation, select **Add Python to PATH**.
 2. Open the Job Signal Watcher project folder in Windows File Explorer.
 3. Double-click **Start Job Watcher.bat**. Keep the app open while a search is running.
 
 The app and its job watcher use Python's standard library; no separate Python packages are needed.
+If you received a ZIP, extract it to a writable folder first. On first launch, the welcome message explains how to save your own search and optionally set up email. Your saved settings are loaded when you reopen the app.
 
 ## 2. Choose a search
 
 1. Select **All job titles** to search without title restrictions. To search specific titles instead, clear it and enter words or phrases separated by commas.
 2. Select **Remote jobs only** if you only want remote jobs.
 3. Select **United States only (strict)** to exclude listings without an unambiguous U.S. location. The same U.S. check is applied again before email is sent.
-4. For a state, city, or county search, keep **United States only (strict)** selected and clear **Remote jobs only**. Choose a state or **All states**. Optionally enter a city and/or county; leave either field blank to include all.
+4. For a state, city, or county search, keep **United States only (strict)** selected and clear **Remote jobs only**. Choose a state to enable the city and county dropdowns. Select **Any city** or **Any county** to leave that filter unrestricted, or choose **All states** to search without either filter.
 5. Select at least one source under **Job sources**. Choose **Save search** to save these preferences; previewing or starting a search also saves them.
 
-City and county names must be explicitly present in the same listed location. For example, searching for county `Travis` can match `Austin, Travis County, TX`, but not `Austin, TX`: the app does not infer a county from a city. Many sources omit county information. Strict location filtering can exclude suitable jobs, and a source's location can still be inaccurate.
+The city list uses the Census Bureau's July 2025 population estimates and only includes places with more than 10,000 residents. It covers incorporated places and Urban Honolulu, not most unincorporated communities or metro areas. The county list includes county equivalents such as parishes. Changing states resets the city and county selections.
+
+City and county names must match the same listed location. For example, choosing `Travis County` can match `Austin, Travis County, TX`, but not `Austin, TX`: the app does not infer a county from a city. Many sources omit county information. Strict location filtering can exclude suitable jobs, and a source's location can still be inaccurate. If an older saved city is no longer available, choose a listed city or **Any city** before searching.
 
 ## 3. Preview and receive matches
 
@@ -35,6 +40,7 @@ The first alerting search can report all current matches; later searches normall
 4. Choose **Send test email**. Check your inbox and spam folder for a message containing a test listing. The test does not send actual job matches.
 
 The app stores the app password as readable Windows user environment data; other processes running under your Windows account may be able to read it. Never paste passwords into project files or share them. If you cannot use Gmail app passwords, see the SMTP settings in [README.md](README.md).
+Email is off by default in a new copy, even if the Windows account already has SMTP settings. Saving Gmail settings enables it for that copy.
 
 ## 5. Windows notifications
 
@@ -61,3 +67,4 @@ The app does not remove other watcher schedules, which could send duplicate aler
 - **No desktop notification:** Check Windows notification settings and that you are signed in; Do Not Disturb can suppress standard notifications.
 
 Search preferences and history are stored locally in the project folder. Files such as `config.json`, `matches.md`, `seen.json`, and `watcher.log` may contain personal information and are excluded from Git; do not share them without reviewing their contents.
+To share the app without your local settings or history, build a fresh ZIP using the [distribution instructions](README.md#distribution), rather than sharing your configured folder.
