@@ -125,6 +125,9 @@ class PreferenceTests(unittest.TestCase):
         other = {}
         app.add_existing_gmail_account(other, {"ALERT_TO": "person@example.com"})
         self.assertNotIn("gmail_account", other)
+        fresh = {"email_enabled": False}
+        app.add_existing_gmail_account(fresh, {"ALERT_TO": "person@gmail.com"})
+        self.assertNotIn("gmail_account", fresh)
 
     @mock.patch.dict(os.environ, {}, clear=True)
     def test_gmail_setup_saves_expected_user_settings_without_network(self):
@@ -206,6 +209,7 @@ class DesktopSmokeTests(unittest.TestCase):
                 window.destroy()
 
             real_after(100, finish)
+            return mock.Mock()
 
         def fast_after(delay, callback=None, *args):
             return real_after(20 if delay == 800 else delay, callback, *args)
@@ -228,6 +232,59 @@ class DesktopSmokeTests(unittest.TestCase):
                 mock.patch.object(app.messagebox, "showerror") as showerror:
             self.assertEqual(app.main(), 1)
         self.assertEqual(showerror.call_args.args[:2], ("Could not open Job Signal Watcher", "Invalid settings"))
+
+    def test_first_run_setup_saves_and_reloads_personal_choices(self):
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(f"Desktop display unavailable: {error}")
+        root.withdraw()
+        def cleanup():
+            for after_id in root.tk.call("after", "info"):
+                root.after_cancel(after_id)
+            root.destroy()
+
+        self.addCleanup(cleanup)
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            default = directory / "config.example.json"
+            default.write_text(json.dumps({
+                "title_pattern": ".*", "all_titles": True, "email_enabled": False,
+                "boards": [{"name": "Example", "type": "rss", "url": "https://example.com/feed"}],
+            }), encoding="utf-8")
+            env = {"SMTP_USER": "other@gmail.com", "SMTP_PASSWORD": "other-password", "SMTP_HOST": "smtp.example.com"}
+            with mock.patch.object(app, "ROOT", directory), mock.patch.object(app, "CONFIG", directory / "config.json"), \
+                    mock.patch.object(app, "DEFAULT_CONFIG", default), \
+                    mock.patch.object(app, "process_environment", return_value=env), \
+                    mock.patch.object(app.messagebox, "showinfo") as showinfo, \
+                    mock.patch.object(app, "save_gmail") as save_gmail, \
+                    mock.patch.object(app.sys, "platform", "win32"):
+                window = app.JobWatcherApp(root)
+                self.assertTrue(window.first_run)
+                self.assertEqual(window.email_status.get(), "Email alerts: not configured")
+                window.show_first_run()
+                showinfo.assert_called_once()
+                window.email_setup()
+                dialog = next(child for child in root.winfo_children() if isinstance(child, tk.Toplevel))
+                frame = dialog.winfo_children()[0]
+                entries = [child for child in frame.winfo_children() if isinstance(child, app.ttk.Entry)]
+                self.assertEqual(entries[0].get(), "")
+                entries[0].insert(0, "person@gmail.com")
+                entries[1].insert(0, "test-password")
+                next(child for child in frame.winfo_children()
+                     if isinstance(child, app.ttk.Button) and child.cget("text") == "Save Gmail settings").invoke()
+                save_gmail.assert_called_once_with("person@gmail.com", "test-password")
+                window.all_titles.set(False)
+                window.terms.set("Nurse")
+                self.assertTrue(window.save_preferences())
+                saved = app.load_config()
+                self.assertEqual(saved["gmail_account"], "person@gmail.com")
+                self.assertTrue(saved["email_enabled"])
+                self.assertEqual(saved["ui_keywords"], "Nurse")
+                reopened = app.JobWatcherApp(root)
+                self.assertFalse(reopened.first_run)
+                self.assertEqual(reopened.terms.get(), "Nurse")
+                self.assertEqual(reopened.email_status.get(), "Email alerts: configured")
 
     def test_preview_runs_without_real_network_or_alerts(self):
         try:

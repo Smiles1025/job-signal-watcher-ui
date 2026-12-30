@@ -406,12 +406,12 @@ def toast(title, body, gmail_account=""):
         log.warning("Desktop notification failed", exc_info=True)
 
 
-def notify(found, directory, gmail_account="", us_only=False, state=None, city="", county=""):
+def notify(found, directory, gmail_account="", us_only=False, state=None, city="", county="", email_enabled=True):
     stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     with open(directory / "matches.md", "a", encoding="utf-8") as report:
         report.write(f"\n## {stamp}\n\n{format_matches(found)}\n")
     toast(f"{len(found)} new job match(es)", f"{found[0]['company']}: {found[0]['title']}", gmail_account)
-    if os.environ.get("SMTP_HOST"):
+    if email_enabled and os.environ.get("SMTP_HOST"):
         send_email(found, us_only=us_only, state=state, city=city, county=county)
 
 
@@ -427,6 +427,7 @@ def run(config, directory, dry_run=False, fetch=http, notifier=None):
         if notifier is None:
             notifier = functools.partial(notify, gmail_account=config.get("gmail_account", ""),
                                          us_only=config.get("us_only", False),
+                                         email_enabled=config.get("email_enabled", True),
                                          **us_location_filters(config))
         notifier(found, directory)
         temp = state.with_suffix(".tmp")

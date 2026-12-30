@@ -121,7 +121,7 @@ def process_environment():
 
 
 def add_existing_gmail_account(config, env):
-    if "gmail_account" not in config:
+    if config.get("email_enabled", True) and "gmail_account" not in config:
         recipient = env.get("ALERT_TO") or env.get("SMTP_USER", "")
         if re.fullmatch(r"[^@\s]+@(?:gmail\.com|googlemail\.com)", recipient, re.I):
             config["gmail_account"] = recipient
@@ -178,6 +178,7 @@ class JobWatcherApp:
         self.root.title("Job Signal Watcher")
         self.root.geometry("1020x760")
         self.root.minsize(720, 600)
+        self.first_run = not CONFIG.exists()
         self.config = load_config()
         self.locations = load_locations()
         self.boards = self.config.get("boards", []) + self.config.get("ui_disabled_boards", [])
@@ -208,6 +209,17 @@ class JobWatcherApp:
         self.refresh_email_status()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.after(100, self.handle_events)
+
+    def show_first_run(self):
+        if self.first_run:
+            messagebox.showinfo(
+                "Welcome to Job Signal Watcher",
+                "Choose your job titles, location, and sources, then select Save search. "
+                "Your choices will be available the next time you open the app.\n\n"
+                "For email alerts, choose Email setup and enter your own Gmail address and app password. "
+                "Email is optional and is not enabled until you set it up.",
+                parent=self.root,
+            )
 
     def close(self):
         if self.process is not None:
@@ -373,7 +385,8 @@ class JobWatcherApp:
     def refresh_email_status(self):
         try:
             env = process_environment()
-            configured = all(env.get(key) for key in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD"))
+            configured = self.config.get("email_enabled", True) and all(
+                env.get(key) for key in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD"))
             self.email_status.set("Email alerts: configured" if configured else "Email alerts: not configured")
         except OSError as error:
             self.email_status.set(f"Cannot read email settings: {error}")
@@ -406,7 +419,8 @@ class JobWatcherApp:
         except OSError as error:
             messagebox.showerror("Could not read email settings", str(error), parent=self.root)
             return
-        if not all(env.get(key) for key in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD")):
+        if not self.config.get("email_enabled", True) or not all(
+                env.get(key) for key in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD")):
             messagebox.showinfo("Set up email first", "Choose Email setup before sending a test.", parent=self.root)
             return
         self.set_busy(True)
@@ -551,7 +565,8 @@ class JobWatcherApp:
         ttk.Label(frame, text="Gmail address").grid(row=3, column=0, sticky="w")
         address = ttk.Entry(frame, width=38)
         address.grid(row=3, column=1, sticky="ew", pady=3)
-        address.insert(0, process_environment().get("SMTP_USER", ""))
+        if self.config.get("email_enabled", True):
+            address.insert(0, process_environment().get("SMTP_USER", ""))
         ttk.Label(frame, text="App password").grid(row=4, column=0, sticky="w")
         password = ttk.Entry(frame, show="*", width=38)
         password.grid(row=4, column=1, sticky="ew", pady=3)
@@ -559,8 +574,9 @@ class JobWatcherApp:
         def save():
             try:
                 save_gmail(address.get().strip(), password.get())
-                self.config["gmail_account"] = address.get().strip()
-                save_config(self.config)
+                config = {**self.config, "gmail_account": address.get().strip(), "email_enabled": True}
+                save_config(config)
+                self.config = config
             except (OSError, ValueError) as error:
                 messagebox.showerror("Could not save email settings", str(error), parent=dialog)
                 return
@@ -659,14 +675,18 @@ def main():
         if sys.platform == "win32":
             root.iconbitmap(str(ASSETS / "app-icon.ico"))
         splash = show_splash(root, icon)
-        JobWatcherApp(root)
+        application = JobWatcherApp(root)
     except (OSError, ValueError, KeyError, tk.TclError) as error:
         if splash is not None:
             splash.destroy()
         messagebox.showerror("Could not open Job Signal Watcher", str(error), parent=root)
         root.destroy()
         return 1
-    root.after(800, lambda: finish_startup(root, splash))
+    def start():
+        finish_startup(root, splash)
+        application.show_first_run()
+
+    root.after(800, start)
     root.mainloop()
     return 0
 

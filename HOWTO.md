@@ -2,11 +2,14 @@
 
 ## 1. Start the app
 
+For complete ZIP installation instructions, see [INSTALL.md](INSTALL.md).
+
 1. Install Python 3.10 or later from [python.org](https://www.python.org/downloads/windows/). During installation, select **Add Python to PATH**.
 2. Open the Job Signal Watcher project folder in Windows File Explorer.
 3. Double-click **Start Job Watcher.bat**. Keep the app open while a search is running.
 
 The app and its job watcher use Python's standard library; no separate Python packages are needed.
+If you received a ZIP, extract it to a writable folder first. On first launch, the welcome message explains how to save your own search and optionally set up email. Your saved settings are loaded when you reopen the app.
 
 ## 2. Choose a search
 
@@ -37,6 +40,7 @@ The first alerting search can report all current matches; later searches normall
 4. Choose **Send test email**. Check your inbox and spam folder for a message containing a test listing. The test does not send actual job matches.
 
 The app stores the app password as readable Windows user environment data; other processes running under your Windows account may be able to read it. Never paste passwords into project files or share them. If you cannot use Gmail app passwords, see the SMTP settings in [README.md](README.md).
+Email is off by default in a new copy, even if the Windows account already has SMTP settings. Saving Gmail settings enables it for that copy.
 
 ## 5. Windows notifications
 
@@ -63,3 +67,4 @@ The app does not remove other watcher schedules, which could send duplicate aler
 - **No desktop notification:** Check Windows notification settings and that you are signed in; Do Not Disturb can suppress standard notifications.
 
 Search preferences and history are stored locally in the project folder. Files such as `config.json`, `matches.md`, `seen.json`, and `watcher.log` may contain personal information and are excluded from Git; do not share them without reviewing their contents.
+To share the app without your local settings or history, build a fresh ZIP using the [distribution instructions](README.md#distribution), rather than sharing your configured folder.
