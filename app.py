@@ -166,7 +166,7 @@ def validate_daily_time(value):
 
 def schedule_command(at, replace=False):
     command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-               "-File", str(ROOT / "register_task.ps1"), "-At", validate_daily_time(at), "-TaskName", TASK_NAME]
+               "-File", str(ROOT / "scripts" / "register_task.ps1"), "-At", validate_daily_time(at), "-TaskName", TASK_NAME]
     if not replace:
         command.append("-NoReplace")
     return command

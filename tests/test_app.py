@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 import app
-from tools.build_location_data import build_locations
+from scripts.build_location_data import build_locations
 
 
 class PreferenceTests(unittest.TestCase):
@@ -90,6 +90,7 @@ class PreferenceTests(unittest.TestCase):
     def test_schedule_wont_replace_existing_task_without_confirmation(self):
         self.assertIn("-NoReplace", app.schedule_command("07:30"))
         self.assertNotIn("-NoReplace", app.schedule_command("07:30", replace=True))
+        self.assertIn(str(app.ROOT / "scripts" / "register_task.ps1"), app.schedule_command("07:30"))
 
     def test_save_config_is_local_and_round_trips(self):
         with tempfile.TemporaryDirectory() as folder:

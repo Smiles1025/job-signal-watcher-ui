@@ -1,10 +1,12 @@
 import json
+import posixpath
+import re
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 
-from tools import build_distribution
+from scripts import build_distribution
 
 
 class DistributionTests(unittest.TestCase):
@@ -25,7 +27,7 @@ class DistributionTests(unittest.TestCase):
         output = self.root / "dist" / "app.zip"
         build_distribution.build_distribution(self.root, output)
         with zipfile.ZipFile(output) as archive:
-            self.assertIn("Job Signal Watcher/INSTALL.md", archive.namelist())
+            self.assertIn("Job Signal Watcher/reference/INSTALL.md", archive.namelist())
             self.assertEqual(set(archive.namelist()),
                              {f"Job Signal Watcher/{name}" for name in build_distribution.FILES})
             for name in archive.namelist():
@@ -50,6 +52,19 @@ class DistributionTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             build_distribution.build_distribution(self.root, output)
         self.assertEqual(output.read_bytes(), b"existing")
+
+    def test_packaged_documentation_links_resolve_within_manifest(self):
+        manifest = set(build_distribution.FILES)
+        for name in ("README.md", "reference/INSTALL.md", "reference/HOWTO.md",
+                     "reference/FORMS.md", "reference/REFEREENCE.md"):
+            text = (build_distribution.ROOT / name).read_text(encoding="utf-8")
+            for link in re.findall(r"\]\(([^)]+)\)", text):
+                if "://" in link or link.startswith("#"):
+                    continue
+                target = link.split("#", 1)[0]
+                resolved = posixpath.normpath(posixpath.join(posixpath.dirname(name), target))
+                with self.subTest(document=name, link=link):
+                    self.assertIn(resolved, manifest)
 
 
 if __name__ == "__main__":

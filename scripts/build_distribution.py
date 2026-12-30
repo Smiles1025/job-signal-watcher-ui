@@ -7,11 +7,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
-    ".gitignore", "README.md", "INSTALL.md", "HOWTO.md", "FORMS.md", "REFEREENCE.md",
+    ".gitignore", "README.md", "reference/INSTALL.md", "reference/HOWTO.md",
+    "reference/FORMS.md", "reference/REFEREENCE.md",
     "Start Job Watcher.bat", "app.py", "watcher.py", "us_states.py",
-    "config.example.json", "register_task.ps1",
-    "assets/app-icon.png", "assets/app-icon.ico", "assets/generate-icons.ps1",
-    "data/us_locations.json", "tools/build_location_data.py", "tools/build_distribution.py",
+    "config.example.json", "scripts/register_task.ps1",
+    "assets/app-icon.png", "assets/app-icon.ico", "scripts/generate-icons.ps1",
+    "data/us_locations.json", "scripts/build_location_data.py", "scripts/build_distribution.py",
     "tests/__init__.py", "tests/test_app.py", "tests/test_watcher.py", "tests/test_distribution.py",
 )
 

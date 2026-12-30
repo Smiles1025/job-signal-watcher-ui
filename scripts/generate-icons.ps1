@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
+$assets = Join-Path (Split-Path -Parent $PSScriptRoot) 'assets'
 
 function Rounded-Rectangle([float]$x, [float]$y, [float]$width, [float]$height, [float]$radius) {
     $path = [System.Drawing.Drawing2D.GraphicsPath]::new()
@@ -41,7 +42,7 @@ $clasp = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::From
 $claspPath = Rounded-Rectangle 119 126 18 18 4
 $graphics.FillPath($clasp, $claspPath)
 $graphics.Dispose()
-$bitmap.Save((Join-Path $PSScriptRoot 'app-icon.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+$bitmap.Save((Join-Path $assets 'app-icon.png'), [System.Drawing.Imaging.ImageFormat]::Png)
 
 $frames = foreach ($size in @(16, 24, 32, 48, 64, 128, 256)) {
     $small = [System.Drawing.Bitmap]::new($size, $size)
@@ -58,7 +59,7 @@ $frames = foreach ($size in @(16, 24, 32, 48, 64, 128, 256)) {
     [pscustomobject]@{ Size = $size; Bytes = $bytes }
 }
 $bitmap.Dispose()
-$writer = [System.IO.BinaryWriter]::new([System.IO.File]::Create((Join-Path $PSScriptRoot 'app-icon.ico')))
+$writer = [System.IO.BinaryWriter]::new([System.IO.File]::Create((Join-Path $assets 'app-icon.ico')))
 try {
     $writer.Write([uint16]0)
     $writer.Write([uint16]1)
